@@ -1,0 +1,190 @@
+@page
+@model ChatModel
+@{
+    ViewData["Title"] = "Chat";
+}
+
+<h1 class="page-title">AI Assistant</h1>
+
+<div class="chat-container">
+    <div class="chat-messages" id="chatMessages">
+        <div class="chat-message assistant">
+            <div class="chat-bubble">
+                @if (Model.IsGenAIEnabled)
+                {
+                    <text>Hello! I'm your AI assistant for the Expense Management System. I can help you with:
+                    <br><br>
+                    • <strong>View expenses</strong> - "Show me all approved expenses" or "List travel expenses"
+                    <br>
+                    • <strong>Get statistics</strong> - "What's the total approved amount?" or "How many pending approvals?"
+                    <br>
+                    • <strong>Create expenses</strong> - "Create a £50 travel expense for Alice"
+                    <br>
+                    • <strong>Manage approvals</strong> - "Approve expense #3" or "Show pending expenses"
+                    <br><br>
+                    How can I help you today?</text>
+                }
+                else
+                {
+                    <text>Welcome to the Chat UI. The GenAI features are not currently enabled.
+                    <br><br>
+                    To enable AI-powered natural language interaction with the expense system, deploy the application using <code>deploy-with-chat.sh</code> which sets up Azure OpenAI resources.
+                    <br><br>
+                    In the meantime, you can use the navigation menu to access all expense management features.</text>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="chat-input-container">
+        <div class="input-group">
+            <input type="text" class="form-control" id="chatInput" placeholder="Type your message..." @(Model.IsGenAIEnabled ? "" : "disabled")>
+            <button class="btn" type="button" id="sendBtn" @(Model.IsGenAIEnabled ? "" : "disabled")>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const chatMessages = document.getElementById('chatMessages');
+        const chatInput = document.getElementById('chatInput');
+        const sendBtn = document.getElementById('sendBtn');
+        let conversationHistory = [];
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function formatMessage(text) {
+            // First escape HTML to prevent XSS
+            let formatted = escapeHtml(text);
+            
+            // Convert markdown-style formatting
+            // Bold: **text** -> <strong>text</strong>
+            formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            
+            // Process lines for lists
+            const lines = formatted.split('\n');
+            let result = [];
+            let inOrderedList = false;
+            let inUnorderedList = false;
+            
+            for (let line of lines) {
+                const trimmedLine = line.trim();
+                
+                // Numbered list: starts with "1. ", "2. ", etc.
+                if (/^\d+\.\s/.test(trimmedLine)) {
+                    if (!inOrderedList) {
+                        if (inUnorderedList) { result.push('</ul>'); inUnorderedList = false; }
+                        result.push('<ol>');
+                        inOrderedList = true;
+                    }
+                    result.push('<li>' + trimmedLine.replace(/^\d+\.\s/, '') + '</li>');
+                }
+                // Bullet list: starts with "- " or "* "
+                else if (/^[-*]\s/.test(trimmedLine)) {
+                    if (!inUnorderedList) {
+                        if (inOrderedList) { result.push('</ol>'); inOrderedList = false; }
+                        result.push('<ul>');
+                        inUnorderedList = true;
+                    }
+                    result.push('<li>' + trimmedLine.replace(/^[-*]\s/, '') + '</li>');
+                }
+                else {
+                    if (inOrderedList) { result.push('</ol>'); inOrderedList = false; }
+                    if (inUnorderedList) { result.push('</ul>'); inUnorderedList = false; }
+                    result.push(line);
+                }
+            }
+            
+            if (inOrderedList) result.push('</ol>');
+            if (inUnorderedList) result.push('</ul>');
+            
+            // Convert remaining newlines to <br>
+            formatted = result.join('\n').replace(/\n/g, '<br>');
+            
+            return formatted;
+        }
+
+        function addMessage(text, isUser) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `chat-message ${isUser ? 'user' : 'assistant'}`;
+            
+            const bubbleDiv = document.createElement('div');
+            bubbleDiv.className = 'chat-bubble';
+            
+            if (isUser) {
+                bubbleDiv.textContent = text;
+            } else {
+                bubbleDiv.innerHTML = formatMessage(text);
+            }
+            
+            messageDiv.appendChild(bubbleDiv);
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const message = chatInput.value.trim();
+            if (!message) return;
+            
+            addMessage(message, true);
+            chatInput.value = '';
+            chatInput.disabled = true;
+            sendBtn.disabled = true;
+            
+            // Add typing indicator
+            const typingDiv = document.createElement('div');
+            typingDiv.className = 'chat-message assistant';
+            typingDiv.id = 'typing';
+            typingDiv.innerHTML = '<div class="chat-bubble"><em>Thinking...</em></div>';
+            chatMessages.appendChild(typingDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: message,
+                        history: conversationHistory
+                    })
+                });
+                
+                const data = await response.json();
+                
+                // Remove typing indicator
+                document.getElementById('typing')?.remove();
+                
+                // Add response
+                addMessage(data.message, false);
+                
+                // Update history
+                conversationHistory.push({ role: 'user', content: message });
+                conversationHistory.push({ role: 'assistant', content: data.message });
+                
+                // Keep history manageable
+                if (conversationHistory.length > 20) {
+                    conversationHistory = conversationHistory.slice(-20);
+                }
+            } catch (error) {
+                document.getElementById('typing')?.remove();
+                addMessage('Sorry, there was an error processing your request. Please try again.', false);
+            }
+            
+            chatInput.disabled = false;
+            sendBtn.disabled = false;
+            chatInput.focus();
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+    </script>
+}
