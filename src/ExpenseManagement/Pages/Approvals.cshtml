@@ -1,0 +1,84 @@
+@page
+@model ApprovalsModel
+@{
+    ViewData["Title"] = "Approve Expenses";
+}
+
+<h1 class="page-title">Approve Expenses</h1>
+
+<p class="text-muted mb-4">Review and approve or reject pending expense submissions.</p>
+
+<!-- Reviewer Selection -->
+<div class="card mb-4">
+    <div class="card-body">
+        <form method="get" class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">Acting as Reviewer</label>
+                <select class="form-select" name="reviewerId" onchange="this.form.submit()">
+                    @foreach (var user in Model.Managers)
+                    {
+                        <option value="@user.UserId" selected="@(Model.ReviewerId == user.UserId)">@user.UserName (@user.RoleName)</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Filter by Keyword</label>
+                <input type="text" class="form-control" name="searchTerm" value="@Model.SearchTerm" placeholder="Search...">
+            </div>
+            <div class="col-md-4">
+                <button type="submit" class="btn btn-primary">Filter</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Pending Expenses -->
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">Pending Expenses</h5>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Employee</th>
+                        <th>Category</th>
+                        <th>Amount</th>
+                        <th>Description</th>
+                        <th>Submitted</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var expense in Model.PendingExpenses)
+                    {
+                        <tr>
+                            <td>@expense.ExpenseDate.ToString("dd MMM yyyy")</td>
+                            <td>@expense.UserName</td>
+                            <td>@expense.CategoryName</td>
+                            <td>£@expense.AmountGBP.ToString("N2")</td>
+                            <td>@(expense.Description?.Length > 30 ? expense.Description.Substring(0, 30) + "..." : expense.Description)</td>
+                            <td>@expense.SubmittedAt?.ToString("dd MMM yyyy HH:mm")</td>
+                            <td>
+                                <form method="post" asp-page-handler="Approve" asp-route-id="@expense.ExpenseId" asp-route-reviewerId="@Model.ReviewerId" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                                </form>
+                                <form method="post" asp-page-handler="Reject" asp-route-id="@expense.ExpenseId" asp-route-reviewerId="@Model.ReviewerId" class="d-inline">
+                                    <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('Are you sure you want to reject this expense?')">Reject</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                    @if (!Model.PendingExpenses.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-muted">No pending expenses to approve</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
